@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>BEU Repeater Map — Live Location</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root{
+    --ink:#1c1b19;
+    --paper:#f6f3ec;
+    --pine:#2f4a3c;
+    --pine-deep:#1d2f26;
+    --ember:#c1440e;
+    --gold:#a9772f;
+    --mono: "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
+    --serif: "Source Serif 4", "Iowan Old Style", Georgia, serif;
+    --sans: "Inter", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;font-family:var(--sans);background:var(--paper);color:var(--ink);}
+
+  header{
+    background:linear-gradient(180deg,var(--pine-deep),var(--pine) 75%);
+    color:#f4ede0;
+    padding:14px 18px 12px;
+    border-bottom:4px solid var(--ember);
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:8px;
+    position:relative;
+    z-index:1000;
+  }
+  header .title{
+    font-family:var(--serif);
+    font-weight:600;
+    font-size:18px;
+  }
+  header .title small{
+    display:block;
+    font-family:var(--mono);
+    font-size:10.5px;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    color:#cdbfa0;
+    font-weight:400;
+    margin-top:2px;
+  }
+  #status{
+    font-family:var(--mono);
+    font-size:11.5px;
+    color:#e8dec0;
+    background:rgba(0,0,0,0.18);
+    padding:6px 10px;
+    border-radius:3px;
+    display:flex;
+    align-items:center;
+    gap:6px;
+  }
+  #status .dot{
+    width:8px;height:8px;border-radius:50%;
+    background:#888; flex:none;
+  }
+  #status .dot.live{ background:#5cd17a; box-shadow:0 0 6px #5cd17a; animation:pulse 1.6s infinite; }
+  #status .dot.err{ background:var(--ember); }
+  @keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:.4;} }
+
+  #map{ position:absolute; top:58px; bottom:0; left:0; right:0; }
+
+  #legend{
+    position:absolute;
+    bottom:18px; right:14px;
+    z-index:900;
+    background:rgba(255,253,248,0.96);
+    border:1px solid #d8d0bd;
+    border-radius:5px;
+    padding:10px 12px;
+    font-family:var(--mono);
+    font-size:11px;
+    max-width:200px;
+    box-shadow:0 2px 10px rgba(0,0,0,0.12);
+  }
+  #legend .lt{
+    font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:#7a7460; margin-bottom:6px;
+  }
+  #legend .row{ display:flex; align-items:center; gap:7px; margin:3px 0; }
+  #legend .sw{ width:10px; height:10px; border-radius:50%; flex:none; }
+
+  #recenter{
+    position:absolute;
+    top:70px; right:14px;
+    z-index:900;
+    background:var(--pine);
+    color:#f4ede0;
+    border:none;
+    padding:9px 12px;
+    border-radius:5px;
+    font-family:var(--mono);
+    font-size:11.5px;
+    cursor:pointer;
+    box-shadow:0 2px 8px rgba(0,0,0,0.2);
+  }
+  #recenter:hover{ background:var(--pine-deep); }
+
+  #locateBtn{
+    position:absolute;
+    top:70px; left:14px;
+    z-index:900;
+    background:var(--ember);
+    color:#fffdf8;
+    border:none;
+    padding:10px 14px;
+    border-radius:5px;
+    font-family:var(--mono);
+    font-size:12px;
+    font-weight:600;
+    cursor:pointer;
+    box-shadow:0 2px 8px rgba(0,0,0,0.25);
+  }
+  #locateBtn:hover{ background:var(--ember-dark); }
+  #locateBtn.hidden{ display:none; }
+
+  #errBox{
+    position:absolute;
+    top:120px; left:14px; right:14px;
+    z-index:900;
+    background:#fff3ea;
+    border:1px solid var(--ember);
+    color:#6b2a08;
+    padding:10px 12px;
+    border-radius:5px;
+    font-family:var(--mono);
+    font-size:11.5px;
+    line-height:1.5;
+    display:none;
+    max-width:480px;
+  }
+  #errBox.show{ display:block; }
+
+  .leaflet-popup-content{
+    font-family:var(--sans);
+    font-size:13px;
+    line-height:1.5;
+  }
+  .leaflet-popup-content .pname{
+    font-family:var(--serif);
+    font-weight:600;
+    font-size:14.5px;
+    margin:0 0 4px;
+    color:var(--pine-deep);
+  }
+  .leaflet-popup-content .tones{
+    font-family:var(--mono);
+    font-size:12px;
+    color:var(--ember);
+    margin:2px 0;
+  }
+  .leaflet-popup-content .note{
+    font-size:12px;
+    color:#5b5648;
+  }
+  .leaflet-popup-content .dist{
+    margin-top:6px;
+    padding-top:6px;
+    border-top:1px dashed #d8d0bd;
+    font-family:var(--mono);
+    font-size:11.5px;
+    color:#7a7460;
+  }
+
+  .repeater-icon{
+    background:var(--pine);
+    border:2px solid #fffdf8;
+    border-radius:50%;
+    width:14px;height:14px;
+    box-shadow:0 1px 4px rgba(0,0,0,0.4);
+  }
+  .me-icon{
+    background:#2a6bd6;
+    border:3px solid #fffdf8;
+    border-radius:50%;
+    width:18px;height:18px;
+    box-shadow:0 0 0 6px rgba(42,107,214,0.25), 0 1px 4px rgba(0,0,0,0.4);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title">BEU Repeater Sites <small>San Benito–Monterey Unit · Tone Reference</small></div>
+  <div id="status"><span class="dot" id="statusDot"></span><span id="statusText">Locating…</span></div>
+</header>
+
+<div id="map"></div>
+<button id="locateBtn">⌖ Allow Location</button>
+<button id="recenter">⌖ Center on me</button>
+<div id="errBox"></div>
+<div id="legend">
+  <div class="lt">Legend</div>
+  <div class="row"><span class="sw" style="background:#2a6bd6;"></span> Your live location</div>
+  <div class="row"><span class="sw" style="background:#2f4a3c;"></span> Repeater site</div>
+</div>
+
+<script>
+  // ---- Repeater data, transcribed from the BEU map photo ----
+  const sites = [
+    { name: "Huckleberry Hill", lat: 36.586627, lon: -121.921344,
+      tones: "BEU-E (2) · BEU-W (2)", note: "Tone 2 on both East and West nets" },
+    { name: "Fremont Peak East", lat: 36.76192, lon: -121.503454,
+      tones: "BEU-E (7)", note: "Fremont Peak State Park" },
+    { name: "Fremont Peak West", lat: 36.75692, lon: -121.508454,
+      tones: "BEU-E (5)", note: "Fremont Peak complex, west-facing site" },
+    { name: "Call Mtn", lat: 36.617459, lon: -121.077971,
+      tones: "BEU-E (1) · CMD4 (6)", note: "BEU-East Tone 1; CDF Command 4 Tone 6" },
+    { name: "Palo Escrito Peak", lat: 36.404962, lon: -121.492438,
+      tones: "BEU-E (4)", note: "" },
+    { name: "Corona", lat: 36.506192, lon: -121.932322,
+      tones: "BEU-E (8) · BEU-W (8)", note: "Tone 8 on both East and West nets" },
+    { name: "Little River Hill", lat: 36.31663, lon: -121.871344,
+      tones: "BEU-E (6)", note: "" },
+    { name: "Hernandez", lat: 36.3821, lon: -120.822615,
+      tones: "CMD1 (5)", note: "CDF Command 1, Tone 5" },
+    { name: "Point Sur", lat: 36.306364, lon: -121.90164,
+      tones: "BEU-W (6)", note: "" },
+    { name: "Calandra", lat: 35.951656, lon: -121.001639,
+      tones: "BEU-E (3) · CMD1 (3) · CMD2 (3) · CESRS (2)", note: "Multi-net site" },
+  ];
+  // Pettis Peak and Smith Mtn omitted — no confident coordinates found.
+  // Edit the array above (or add entries) any time; this file works fully offline except for map tiles.
+
+  const map = L.map('map', { zoomControl: true }).setView([36.55, -121.45], 9);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  const repeaterIcon = L.divIcon({ className: '', html: '<div class="repeater-icon"></div>', iconSize: [14,14] });
+  const meIcon = L.divIcon({ className: '', html: '<div class="me-icon"></div>', iconSize: [18,18] });
+
+  function haversineMiles(lat1, lon1, lat2, lon2){
+    const R = 3958.8;
+    const toRad = d => d * Math.PI/180;
+    const dLat = toRad(lat2-lat1), dLon = toRad(lon2-lon1);
+    const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+    return R * 2*Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  }
+
+  let userLat = null, userLon = null;
+  const siteMarkers = [];
+
+  sites.forEach(s=>{
+    const m = L.marker([s.lat, s.lon], { icon: repeaterIcon }).addTo(map);
+    m.bindPopup(buildPopup(s));
+    siteMarkers.push({ marker: m, site: s });
+  });
+
+  function buildPopup(s){
+    let distLine = '';
+    if(userLat !== null){
+      const d = haversineMiles(userLat, userLon, s.lat, s.lon);
+      distLine = `<div class="dist">${d.toFixed(1)} mi from you</div>`;
+    }
+    return `<div class="pname">${s.name}</div>
+            <div class="tones">${s.tones}</div>
+            ${s.note ? `<div class="note">${s.note}</div>` : ''}
+            ${distLine}`;
+  }
+
+  function refreshPopups(){
+    siteMarkers.forEach(({marker, site}) => marker.setPopupContent(buildPopup(site)));
+  }
+
+  let userMarker = null;
+  let userAccCircle = null;
+  let firstFix = true;
+  let watchId = null;
+
+  const statusDot = document.getElementById('statusDot');
+  const statusText = document.getElementById('statusText');
+  const locateBtn = document.getElementById('locateBtn');
+  const errBox = document.getElementById('errBox');
+
+  function showError(msg){
+    statusDot.className = 'dot err';
+    statusText.textContent = 'Location error';
+    errBox.textContent = msg;
+    errBox.className = 'show';
+  }
+  function clearError(){
+    errBox.className = '';
+    errBox.textContent = '';
+  }
+
+  function onPosition(pos){
+    clearError();
+    userLat = pos.coords.latitude;
+    userLon = pos.coords.longitude;
+    const acc = pos.coords.accuracy;
+
+    if(!userMarker){
+      userMarker = L.marker([userLat, userLon], { icon: meIcon, zIndexOffset: 1000 }).addTo(map);
+      userMarker.bindPopup('<div class="pname">Your location</div>');
+    } else {
+      userMarker.setLatLng([userLat, userLon]);
+    }
+    if(!userAccCircle){
+      userAccCircle = L.circle([userLat, userLon], { radius: acc, color:'#2a6bd6', weight:1, fillOpacity:0.08 }).addTo(map);
+    } else {
+      userAccCircle.setLatLng([userLat, userLon]);
+      userAccCircle.setRadius(acc);
+    }
+
+    refreshPopups();
+
+    statusDot.className = 'dot live';
+    statusText.textContent = `Live · ±${Math.round(acc)}m`;
+    locateBtn.classList.add('hidden');
+
+    if(firstFix){
+      const group = L.featureGroup([userMarker, ...siteMarkers.map(s=>s.marker)]);
+      map.fitBounds(group.getBounds().pad(0.15));
+      firstFix = false;
+    }
+  }
+
+  function onError(err){
+    let msg;
+    switch(err.code){
+      case 1: // PERMISSION_DENIED
+        msg = "Location permission was denied. Check your browser's site settings (the padlock/info icon in the address bar) and allow Location for this page, then click Allow Location again.";
+        break;
+      case 2: // POSITION_UNAVAILABLE
+        msg = "Your device couldn't determine a position right now. Try again outdoors or with Wi-Fi/GPS enabled.";
+        break;
+      case 3: // TIMEOUT
+        msg = "Location request timed out. Click Allow Location to retry.";
+        break;
+      default:
+        msg = "Location error: " + (err.message || "unknown");
+    }
+    if(!window.isSecureContext && location.protocol !== 'file:'){
+      msg += " Note: this page is not loaded over HTTPS or as a local file, which most browsers require for location.";
+    }
+    locateBtn.classList.remove('hidden');
+    showError(msg);
+  }
+
+  function requestLocation(){
+    if(!('geolocation' in navigator)){
+      showError('This browser does not support geolocation.');
+      return;
+    }
+    clearError();
+    statusText.textContent = 'Locating…';
+    if(watchId !== null){
+      navigator.geolocation.clearWatch(watchId);
+    }
+    watchId = navigator.geolocation.watchPosition(onPosition, onError, {
+      enableHighAccuracy: true,
+      maximumAge: 5000,
+      timeout: 15000
+    });
+  }
+
+  locateBtn.addEventListener('click', requestLocation);
+
+  // Try automatically on load (some browsers allow this); button stays visible as fallback.
+  requestLocation();
+
+  document.getElementById('recenter').addEventListener('click', ()=>{
+    if(userLat !== null){
+      map.setView([userLat, userLon], 12);
+    } else {
+      requestLocation();
+    }
+  });
+</script>
+</body>
+</html>
